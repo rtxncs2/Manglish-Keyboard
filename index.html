@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Malayalam Transliteration Editor</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        :root { --primary: #4285f4; --bg: #f4f7f6; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: var(--bg); display: flex; justify-content: center; padding: 20px; }
+        .container { width: 100%; max-width: 850px; background: white; padding: 30px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        .editor-wrapper { position: relative; }
+        #input-box { 
+            width: 100%; height: 300px; padding: 20px; font-size: 20px; line-height: 1.8; 
+            border: 2px solid #e0e0e0; border-radius: 10px; box-sizing: border-box; outline: none;
+        }
+        #input-box:focus { border-color: var(--primary); }
+        .suggestion-box {
+            position: absolute; background: white; border: 1px solid #ddd;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.2); z-index: 1000; border-radius: 6px;
+            min-width: 200px; display: none; margin-top: 5px;
+        }
+        .suggestion-item { padding: 10px 18px; cursor: pointer; font-size: 18px; border-bottom: 1px solid #f0f0f0; display: flex; justify-content: space-between; }
+        .suggestion-item.active { background: var(--primary); color: white; }
+        .suggestion-item .lang-tag { font-size: 12px; opacity: 0.7; margin-left: 10px; align-self: center; }
+        
+        .toolbar { margin-top: 20px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+        .hint { flex-grow: 1; font-size: 14px; color: #777; }
+        button { padding: 10px 18px; border: none; border-radius: 6px; cursor: pointer; font-weight: 500; }
+        .btn-txt { background: #5f6368; color: white; }
+        .btn-pdf { background: #ea4335; color: white; }
+        .btn-copy { background: var(--primary); color: white; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2 style="text-align:center">Malayalam & English Editor</h2>
+    <div class="editor-wrapper">
+        <div id="capture-area" style="background: white;">
+            <textarea id="input-box" placeholder="Type Manglish (e.g., 'ente keralam')..."></textarea>
+        </div>
+        <div id="suggestions" class="suggestion-box"></div>
+    </div>
+
+    <div class="toolbar">
+        <div class="hint"><b>Space</b> for 1st word | <b>Arrows</b> to select English or Malayalam</div>
+        <button class="btn-copy" onclick="copyText()">Copy</button>
+        <button class="btn-txt" onclick="exportTxt()">.TXT</button>
+        <button class="btn-pdf" onclick="exportPdf()">.PDF</button>
+    </div>
+</div>
+
+<script>
+    const inputBox = document.getElementById('input-box');
+    const suggestionBox = document.getElementById('suggestions');
+    let currentSuggestions = [];
+    let selectedIndex = 0;
+
+    inputBox.addEventListener('input', async () => {
+        const words = inputBox.value.split(/[\s\n]/);
+        const lastWord = words[words.length - 1];
+        if (lastWord.length > 0) {
+            currentSuggestions = await fetchSuggestions(lastWord);
+            showMenu(currentSuggestions);
+        } else { hideMenu(); }
+    });
+
+    inputBox.addEventListener('keydown', (e) => {
+        if (currentSuggestions.length > 0) {
+            if (e.code === 'Space' || e.key === 'Enter') {
+                e.preventDefault();
+                applyWord(currentSuggestions[selectedIndex].word);
+            } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                selectedIndex = (selectedIndex + 1) % currentSuggestions.length;
+                updateHighlight();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                selectedIndex = (selectedIndex - 1 + currentSuggestions.length) % currentSuggestions.length;
+                updateHighlight();
+            }
+        }
+    });
+
+    async function fetchSuggestions(word) {
+        const url = `https://inputtools.google.com/request?text=${word}&itc=ml-t-i0-und&num=5&cp=0&cs=1&ie=utf-8&oe=utf-8&app=test`;
+        let results = [];
+        try {
+            const res = await fetch(url);
+            const data = await res.json();
+            if (data[0] === 'SUCCESS') {
+                // Map the Malayalam suggestions
+                results = data[1][0][1].map(w => ({ word: w, type: 'ML' }));
+            }
+        } catch (err) {}
+        
+        // Always add the original English word at the end of the list
+        results.push({ word: word, type: 'EN' });
+        return results;
+    }
+
+    function showMenu(list) {
+        suggestionBox.innerHTML = list.map((item, i) => `
+            <div class="suggestion-item ${i === 0 ? 'active' : ''}" onclick="applyWord('${item.word}')">
+                <span>${item.word}</span>
+                <span class="lang-tag">${item.type}</span>
+            </div>
+        `).join('');
+        suggestionBox.style.display = 'block';
+        selectedIndex = 0;
+    }
+
+    function updateHighlight() {
+        const items = document.querySelectorAll('.suggestion-item');
+        items.forEach((it, i) => it.classList.toggle('active', i === selectedIndex));
+    }
+
+    function applyWord(word) {
+        const text = inputBox.value;
+        const words = text.split(/([\s\n])/);
+        for (let i = words.length - 1; i >= 0; i--) {
+            if (words[i].trim() !== "" && !/[\s\n]/.test(words[i])) {
+                words[i] = word;
+                break;
+            }
+        }
+        inputBox.value = words.join('') + " ";
+        hideMenu();
+        inputBox.focus();
+    }
+
+    function hideMenu() { suggestionBox.style.display = 'none'; currentSuggestions = []; }
+
+    function copyText() {
+        inputBox.select();
+        document.execCommand('copy');
+        alert("Copied!");
+    }
+
+    function exportTxt() {
+        const blob = new Blob([inputBox.value], { type: 'text/plain' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'malayalam_note.txt';
+        link.click();
+    }
+
+    async function exportPdf() {
+        const { jsPDF } = window.jspdf;
+        html2canvas(document.getElementById('capture-area')).then(canvas => {
+            const imgData = canvas.toDataURL('image/png');
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            const pdfWidth = pdf.internal.pageSize.getWidth();
+            const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+            pdf.addImage(imgData, 'PNG', 0, 10, pdfWidth, pdfHeight);
+            pdf.save('document.pdf');
+        });
+    }
+</script>
+
+</body>
+</html>
